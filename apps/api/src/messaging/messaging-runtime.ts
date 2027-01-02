@@ -21,6 +21,7 @@ import type { Hono } from "hono";
 import { transcribeInboundVoice } from "../calls/voice.js";
 import { storeInboundAttachment } from "../content/artifacts.js";
 import type { AppEnv } from "../env.js";
+import { discordRouterConfigFromEnv, routeDiscordInbound } from "./discord-router.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { createDownloadBudget } from "./intake/download-budget.js";
 import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
@@ -158,10 +159,16 @@ export async function startMessagingRuntime({
   const inbound = createMessagingInboundHandler(inboundDeps);
   const handleTeamChatInbound = createTeamChatInboundHandler(inboundDeps, inbound, teamChat);
   const bridges = new Map<string, TeamChatBridge>();
-  /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
-  const bridgeFor = (botId: string, installation?: { id: string; workspaceId: string }) => {
+  /** One bridge per provider, bot and connected workspace; it holds no timers, so it is never stopped. */
+  const bridgeFor = (
+    botId: string,
+    installation?: { id: string; workspaceId: string },
+    providerId = "slack",
+  ) => {
     // A workspace moved to another bot gets a new bridge: each holds its bot.
-    const key = installation ? `${installation.id}:${botId}` : `static:${botId}`;
+    const key = installation
+      ? `${providerId}:${installation.id}:${botId}`
+      : `static:${providerId}:${botId}`;
     let bridge = bridges.get(key);
     if (!bridge) {
       bridge = new TeamChatBridge({
@@ -183,7 +190,7 @@ export async function startMessagingRuntime({
               })
             : null;
         },
-        providerId: "slack",
+        providerId,
         botId,
         workspaceId: installation?.workspaceId,
         isAvailable: installation
@@ -198,6 +205,44 @@ export async function startMessagingRuntime({
   const handleInbound = async (event: MessagingInboundEvent) => {
     if (event.type !== "message") {
       await applyMessagingOutboundStatus(prisma, event);
+      return;
+    }
+    if (event.provider === "discord") {
+      const decision = routeDiscordInbound(event, discordRouterConfigFromEnv(env));
+      if (decision.action === "ignore") {
+        getLogger().info("discord inbound ignored", {
+          reason: decision.reason,
+          guildId: event.workspaceId,
+          channelId: event.conversationKey,
+        });
+        return;
+      }
+      if (decision.action === "reject") {
+        try {
+          await messaging.sendToThread(
+            {
+              threadId: event.threadId,
+              body: decision.reply,
+              idempotencyKey: `discord-reject:${event.handle}`,
+            },
+            createAdapterContext(
+              { spaceId: "", userId: event.from },
+              "discord-router",
+              `discord-reject:${event.handle}`,
+            ),
+          );
+        } catch (error) {
+          getLogger().warn("discord rejection reply failed", {
+            reason: decision.reason,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        return;
+      }
+      await handleTeamChatInbound(
+        bridgeFor(decision.targetBotId, undefined, "discord"),
+        decision.event,
+      );
       return;
     }
     if (event.installationBotId && !event.isDirect) {
