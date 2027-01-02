@@ -109,6 +109,20 @@ describe("resolveMessagingThreadId", () => {
   it("leaves conversationId alone when it already ends with replyThreadId", () => {
     expect(resolveMessagingThreadId("slack:C1:100.1", "100.1")).toBe("slack:C1:100.1");
   });
+
+  it("appends replyThreadId onto 3-part Discord guild/channel ids", () => {
+    expect(resolveMessagingThreadId("discord:999:888", "777")).toBe("discord:999:888:777");
+    expect(resolveMessagingThreadId("discord:@me:888", "777")).toBe("discord:@me:888:777");
+  });
+
+  it("replaces a stale Discord thread segment while preserving guild and channel", () => {
+    expect(resolveMessagingThreadId("discord:999:888:666", "777")).toBe("discord:999:888:777");
+  });
+
+  it("leaves Discord conversationId alone when it has no replyThreadId or already matches", () => {
+    expect(resolveMessagingThreadId("discord:999:888", null)).toBe("discord:999:888");
+    expect(resolveMessagingThreadId("discord:999:888:777", "777")).toBe("discord:999:888:777");
+  });
 });
 
 describe("createMessagingTeamChatSender", () => {

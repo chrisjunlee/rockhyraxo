@@ -48,8 +48,9 @@ function looksLikeMention(content: string, channelName: string | null): boolean 
 }
 
 /**
- * Chat SDK Slack thread ids are `slack:CHANNEL:threadTs`. Team-chat stores the
- * room conversation id separately from the in-channel reply thread, so outbound
+ * Chat SDK Slack thread ids are `slack:CHANNEL:threadTs`, while Discord thread
+ * ids are `discord:guildId:channelId[:threadId]`. Team-chat stores the room
+ * conversation id separately from the in-channel reply thread, so outbound
  * sends must recombine them when a reply thread is present.
  */
 export function resolveMessagingThreadId(
@@ -59,6 +60,10 @@ export function resolveMessagingThreadId(
   if (!replyThreadId) return conversationId;
   if (conversationId.endsWith(`:${replyThreadId}`)) return conversationId;
   const parts = conversationId.split(":");
+  // discord:guildId:channelId[:existingThreadId] → discord:guildId:channelId:replyThreadId
+  if (parts[0] === "discord" && parts.length >= 3 && parts[1] && parts[2]) {
+    return `${parts[0]}:${parts[1]}:${parts[2]}:${replyThreadId}`;
+  }
   // provider:channel[:existingTs] → provider:channel:replyThreadId
   if (parts.length >= 2 && parts[0] && parts[1]) {
     return `${parts[0]}:${parts[1]}:${replyThreadId}`;
