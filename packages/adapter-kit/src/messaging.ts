@@ -135,6 +135,16 @@ export interface MessagingInboundMessage {
   senderIsBot?: boolean;
   /** Display names for room participants when the platform reports them. */
   participantNames?: string[];
+  /** Slash command payload when the message originated from a platform slash command. */
+  slashCommand?: {
+    name: string;
+    text: string;
+    options?: Record<string, string | number | boolean>;
+  };
+  /** Role ids the sender holds in the workspace/guild, when the platform reports them. */
+  memberRoleIds?: string[];
+  /** Direct link that opens this message in the platform client, when known. */
+  jumpUrl?: string;
 }
 
 /** An inbound file whose bytes are fetched with the platform's own credentials. */

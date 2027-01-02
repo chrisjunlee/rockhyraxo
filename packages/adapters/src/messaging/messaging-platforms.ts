@@ -3,6 +3,7 @@ import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { getLogger } from "@rakazo/logging";
 import { parseMarkdown } from "chat";
 import { inboundOrigin } from "../ingress/ingress-factory.js";
+import { discordMessaging } from "../providers/messaging/discord/discord-messaging.js";
 import { larkMessaging } from "../providers/messaging/lark/lark-messaging.js";
 import { linqMessaging } from "../providers/messaging/linq/linq-messaging.js";
 import { linqWhatsappMessaging } from "../providers/messaging/linq-whatsapp/linq-whatsapp-messaging.js";
@@ -31,6 +32,7 @@ export const messagingPlatforms = {
   linq: linqMessaging,
   "linq-whatsapp": linqWhatsappMessaging,
   photon: photonMessaging,
+  discord: discordMessaging,
 };
 
 type Platforms = typeof messagingPlatforms;

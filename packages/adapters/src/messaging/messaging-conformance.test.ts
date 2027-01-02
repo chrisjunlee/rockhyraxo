@@ -91,6 +91,19 @@ const fixtures = {
       provider: "photon-work",
     },
   },
+  discord: {
+    env: {
+      DISCORD_BOT_TOKEN: "discord-bot-token",
+      DISCORD_PUBLIC_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      DISCORD_APPLICATION_ID: "123456789012345678",
+      DISCORD_ALLOWED_GUILD_ID: "234567890123456789",
+      DISCORD_OWNER_USER_IDS: "345678901234567890",
+      DISCORD_SEARCH_ROLE_IDS: "456789012345678901",
+      DISCORD_MENTION_CHANNEL_IDS: "567890123456789012",
+      DISCORD_SEARCH_BOT_ID: "678901234567890123",
+      DISCORD_OPS_BOT_ID: "789012345678901234",
+    },
+  },
 } satisfies Record<keyof typeof messagingPlatforms, Fixture>;
 
 function mounted(env: Record<string, string | undefined>): string[] {

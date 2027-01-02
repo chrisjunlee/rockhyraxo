@@ -285,6 +285,49 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         if (thread.isDM || message.isMention !== true || previous?.isMention !== false) return;
         await send(thread, message, true);
       });
+      chat.onSlashCommand(async (event) => {
+        if (event.user.isMe) return;
+        const isDirect = event.channel.isDM;
+        if (!isDirect && !platform.capabilities.groups) return;
+        const raw =
+          typeof event.raw === "object" && event.raw !== null
+            ? (event.raw as Record<string, unknown>)
+            : null;
+        const handle = (typeof raw?.id === "string" && raw.id ? raw.id : undefined) ?? randomUUID();
+        const fromLabel = event.user.fullName || event.user.userName || null;
+        const options = extractSlashCommandOptions(event.raw);
+        const base: MessagingInboundMessage = {
+          type: "message",
+          provider: platform.provider,
+          handle,
+          threadId: toProviderThreadId(
+            mounted,
+            platform.normalizeThreadId?.(event.channel.id, event.raw) ?? event.channel.id,
+          ),
+          isDirect,
+          from: event.user.userId,
+          fromLabel: fromLabel === event.user.userId ? null : fromLabel,
+          channelName: isDirect
+            ? null
+            : (event.channel.name ?? platform.channelName?.(event.raw) ?? null),
+          participants: isDirect ? [] : (platform.participants?.(event.raw) ?? []),
+          content: [event.command, event.text].filter(Boolean).join(" "),
+          mediaUrl: null,
+          ...(!isDirect ? { mentionsBot: true } : {}),
+          slashCommand: {
+            name: event.command,
+            text: event.text,
+            ...(options ? { options } : {}),
+          },
+        };
+        const enrichment = platform.enrichTeamRoom?.(event.raw, base) ?? {};
+        const inbound = { ...base, ...enrichment };
+        const full =
+          inbound.isDirect || inbound.channelName
+            ? inbound
+            : { ...inbound, channelName: await lookUpChannelName(platform, event.channel.id) };
+        await this.sink?.(full);
+      });
     }
   }
 
@@ -894,6 +937,35 @@ function parseJson(body: string): unknown {
   } catch {
     return null;
   }
+}
+
+function extractSlashCommandOptions(
+  raw: unknown,
+): Record<string, string | number | boolean> | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const data = (raw as Record<string, unknown>).data;
+  if (typeof data !== "object" || data === null) return undefined;
+  const rawOptions = (data as Record<string, unknown>).options;
+  if (!Array.isArray(rawOptions)) return undefined;
+  const result: Record<string, string | number | boolean> = {};
+  const collect = (items: unknown[]) => {
+    for (const item of items) {
+      if (typeof item !== "object" || item === null) continue;
+      const option = item as Record<string, unknown>;
+      const value = option.value;
+      if (
+        typeof option.name === "string" &&
+        option.name &&
+        (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+      ) {
+        result[option.name] = value;
+        continue;
+      }
+      if (Array.isArray(option.options)) collect(option.options);
+    }
+  };
+  collect(rawOptions);
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 /**
