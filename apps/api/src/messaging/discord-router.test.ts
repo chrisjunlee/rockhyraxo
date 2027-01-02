@@ -1,6 +1,6 @@
 import type { MessagingInboundEvent, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DiscordRouterConfig } from "./discord-router.js";
 import {
   DEFAULT_DISCORD_MENTION_CHANNEL_IDS,
@@ -11,29 +11,7 @@ import {
   routeDiscordInbound,
 } from "./discord-router.js";
 import { startMessagingRuntime } from "./messaging-runtime.js";
-
-const mockTeamChatInbound = vi.hoisted(() =>
-  vi.fn(async (_bridge: { providerId: string }, _event: MessagingInboundMessage) => undefined),
-);
-const mockDirectInbound = vi.hoisted(() =>
-  Object.assign(
-    vi.fn(async () => undefined),
-    {
-      prepareHandOff: vi.fn(async () => undefined),
-      handOffPending: vi.fn(async () => undefined),
-    },
-  ),
-);
-
-vi.mock("./team-chat-inbound.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  createTeamChatInboundHandler: () => mockTeamChatInbound,
-}));
-
-vi.mock("./messaging-inbound.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  createMessagingInboundHandler: () => mockDirectInbound,
-}));
+import { TeamChatBridge } from "./team-chat-bridge.js";
 
 const GUILD_ID = "111111111111111111";
 const OTHER_GUILD_ID = "999999999999999999";
@@ -311,9 +289,8 @@ describe("routeDiscordInbound", () => {
 });
 
 describe("messaging-runtime discord integration", () => {
-  beforeEach(() => {
-    mockTeamChatInbound.mockClear();
-    mockDirectInbound.mockClear();
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("rejects unauthorized mutable commands directly without invoking any bot and routes allowed traffic with providerId discord", async () => {
@@ -323,6 +300,20 @@ describe("messaging-runtime discord integration", () => {
         handle: "reply-1",
       }),
     );
+    let receivedProviderId: string | undefined;
+    const receiveSpy = vi
+      .spyOn(TeamChatBridge.prototype, "receive")
+      .mockImplementation(async function (this: TeamChatBridge, message) {
+        receivedProviderId = this.providerId;
+        return {
+          spaceId: "space-1",
+          userId: message.senderId,
+          botId: SEARCH_BOT_ID,
+          threadId: `thread-${this.providerId}`,
+          externalMessageId: message.eventId,
+          deferred: false,
+        };
+      });
     const messaging = {
       onInbound: vi.fn((fn: (event: MessagingInboundEvent) => Promise<void>) => {
         sink = fn;
@@ -334,10 +325,16 @@ describe("messaging-runtime discord integration", () => {
       acknowledge: vi.fn(),
       handleWebhook: vi.fn(),
     };
+    const prisma = {
+      bot: { findUnique: vi.fn(async () => ({ spaceId: "space-1" })) },
+      space: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
+      messagingIdentity: { findUnique: vi.fn(async () => null) },
+      messagingChannel: { findUnique: vi.fn(async () => null) },
+    };
 
     await startMessagingRuntime({
       app: new Hono(),
-      prisma: {} as never,
+      prisma: prisma as never,
       events: {} as never,
       jobs: {} as never,
       sandbox: {} as never,
@@ -374,8 +371,7 @@ describe("messaging-runtime discord integration", () => {
       threadId: `discord:${GUILD_ID}:${BRAINSTORM_CHANNEL_ID}`,
       body: DISCORD_OWNER_REJECT_REPLY,
     });
-    expect(mockTeamChatInbound).not.toHaveBeenCalled();
-    expect(mockDirectInbound).not.toHaveBeenCalled();
+    expect(receiveSpy).not.toHaveBeenCalled();
 
     sendToThread.mockRejectedValueOnce(new Error("discord 500"));
     await expect(
@@ -388,7 +384,7 @@ describe("messaging-runtime discord integration", () => {
         }),
       ),
     ).resolves.toBeUndefined();
-    expect(mockTeamChatInbound).not.toHaveBeenCalled();
+    expect(receiveSpy).not.toHaveBeenCalled();
 
     await sink!(
       makeEvent({
@@ -399,10 +395,10 @@ describe("messaging-runtime discord integration", () => {
         content: "/search docs",
       }),
     );
-    expect(mockTeamChatInbound).toHaveBeenCalledOnce();
-    const [bridge, routedEvent] = mockTeamChatInbound.mock.calls[0]!;
-    expect(bridge.providerId).toBe("discord");
-    expect(routedEvent.content).toContain("[discord guild=");
-    expect(routedEvent.content).toContain("command=/search");
+    expect(receiveSpy).toHaveBeenCalledOnce();
+    expect(receivedProviderId).toBe("discord");
+    const [routedMessage] = receiveSpy.mock.calls[0]!;
+    expect(routedMessage.content).toContain("[discord guild=");
+    expect(routedMessage.content).toContain("command=/search");
   });
 });

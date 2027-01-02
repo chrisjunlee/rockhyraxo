@@ -20,7 +20,7 @@ export interface DiscordRouterConfig {
   opsBotId?: string;
 }
 
-export type DiscordRouteDecision =
+type DiscordRouteDecision =
   | { action: "ignore"; reason: string }
   | { action: "reject"; reply: string; reason: string }
   | {

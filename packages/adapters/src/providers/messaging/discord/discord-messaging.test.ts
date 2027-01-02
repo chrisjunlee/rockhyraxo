@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from "node:crypto";
-import type * as DiscordAdapterModule from "@chat-adapter/discord";
+import { DiscordAdapter } from "@chat-adapter/discord";
 import type {
   AdapterContext,
   MessagingInboundEvent,
@@ -18,42 +18,10 @@ import {
   LazyDiscordAdapter,
 } from "./discord-messaging.js";
 
-const gatewayCalls = vi.hoisted(() => ({
+const gatewayCalls = {
   start: [] as Array<{ durationMs?: number; signal?: AbortSignal; webhookUrl?: string }>,
   behavior: "hang" as "hang" | "fail-start",
-}));
-
-vi.mock("@chat-adapter/discord", async (importOriginal) => {
-  const actual = await importOriginal<typeof DiscordAdapterModule>();
-  class TestDiscordAdapter extends actual.DiscordAdapter {
-    override async startGatewayListener(
-      options: Parameters<DiscordAdapterModule.DiscordAdapter["startGatewayListener"]>[0],
-      durationMs?: number,
-      abortSignal?: AbortSignal,
-      webhookUrl?: string,
-    ): Promise<Response> {
-      gatewayCalls.start.push({ durationMs, signal: abortSignal, webhookUrl });
-      if (gatewayCalls.behavior === "fail-start") {
-        return new Response("unavailable", { status: 503 });
-      }
-      const task = new Promise<void>((resolve) => {
-        if (!abortSignal || abortSignal.aborted) {
-          resolve();
-          return;
-        }
-        abortSignal.addEventListener("abort", () => resolve(), { once: true });
-      });
-      options.waitUntil?.(task);
-      return Response.json({ status: "listening", durationMs });
-    }
-  }
-  return {
-    ...actual,
-    DiscordAdapter: TestDiscordAdapter,
-    createDiscordAdapter: (config?: DiscordAdapterModule.DiscordAdapterConfig) =>
-      new TestDiscordAdapter(config),
-  };
-});
+};
 
 // Generate a real Ed25519 keypair offline for Discord Interactions signature verification.
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -107,9 +75,27 @@ describe("LazyDiscordAdapter lifecycle & Gateway gating", () => {
   beforeEach(() => {
     gatewayCalls.start.length = 0;
     gatewayCalls.behavior = "hang";
+    vi.spyOn(DiscordAdapter.prototype, "startGatewayListener").mockImplementation(
+      async (options, durationMs, abortSignal, webhookUrl) => {
+        gatewayCalls.start.push({ durationMs, signal: abortSignal, webhookUrl });
+        if (gatewayCalls.behavior === "fail-start") {
+          return new Response("unavailable", { status: 503 });
+        }
+        const task = new Promise<void>((resolve) => {
+          if (!abortSignal || abortSignal.aborted) {
+            resolve();
+            return;
+          }
+          abortSignal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        options.waitUntil?.(task);
+        return Response.json({ status: "listening", durationMs });
+      },
+    );
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 

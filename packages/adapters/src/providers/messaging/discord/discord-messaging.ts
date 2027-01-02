@@ -26,7 +26,7 @@ import {
 } from "../../../messaging/messaging-platform-descriptor.js";
 
 /** What Discord supports on both HTTP Interactions and Gateway WebSocket listeners. */
-export const DISCORD_MESSAGING_CAPABILITIES: MessagingCapabilities = {
+const DISCORD_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   direct: true,
   groups: true,
   receipt: "reaction",
@@ -41,7 +41,7 @@ export const DISCORD_MESSAGE_LIMIT = 2_000;
 const DISCORD_SNOWFLAKE_RE = /^\d+$/;
 
 /** Keep each Gateway WebSocket listener window alive for 3 minutes before cycling. */
-export const DISCORD_GATEWAY_LISTEN_WINDOW_MS = 180_000;
+const DISCORD_GATEWAY_LISTEN_WINDOW_MS = 180_000;
 
 /** Delay before restarting the Gateway listener after an unexpected close or error. */
 export const DISCORD_GATEWAY_RECONNECT_DELAY_MS = 5_000;
@@ -90,7 +90,7 @@ function parseCsvIds(value: string | undefined): string[] {
  * The text the adapter sends for a Markdown part: emoji placeholders resolved and each bare
  * `@name` mention widened to `<@id>` form (up to 20 digits), so a split part never overflows.
  */
-export function discordPayloads(markdown: string): string[] {
+function discordPayloads(markdown: string): string[] {
   return [
     replaceBareMentions(
       convertEmojiPlaceholders(markdown, "discord"),
@@ -122,7 +122,7 @@ export function decodeDiscordThreadId(threadId: string): DiscordThreadId {
   };
 }
 
-export interface LazyDiscordAdapterConfig extends DiscordAdapterConfig {
+interface LazyDiscordAdapterConfig extends DiscordAdapterConfig {
   botToken: string;
   publicKey: string;
   applicationId: string;
